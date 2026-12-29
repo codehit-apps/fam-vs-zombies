@@ -97,19 +97,29 @@ input[type=range]{width:100%;min-height:36px;accent-color:var(--teal)}
 .seg button[aria-pressed=true]{background:var(--sun);color:var(--plum);border-color:var(--plum)}
 .list{background:#0b6d6b;border-radius:16px;padding:12px 14px;display:grid;gap:10px}
 .list .row{min-height:44px}
+.pick{border:3px solid var(--plum);border-radius:18px;padding:18px 16px;display:grid;gap:12px;color:var(--plum)}
+.pick h3{font:400 23px/1.1 Bungee,Impact,sans-serif;margin:0}
+.pick.mk{background:var(--coral)}.pick.jn{background:var(--cream)}
+.or{text-align:center;font-weight:800;font-size:20px;padding:12px 0}
+#code{text-transform:uppercase;text-align:center;font-size:26px;letter-spacing:.2em}#code::placeholder{letter-spacing:.05em;text-transform:none;color:#8d7488}
 .big{display:grid;gap:8px;text-align:center;border-bottom:3px solid var(--teal);padding-bottom:12px}
 .big b{font:400 44px/1.1 Bungee,Impact,sans-serif;letter-spacing:.12em;padding-left:.12em;color:var(--sun)}
 </style>
 <section class="scr" id="tog" hidden>
   <div class="top"><button id="tBack">Back</button><h2>Family room</h2></div>
   <div class="wrap">
-    <label>Your name<input type="text" id="nick" maxlength="14" autocomplete="off"></label>
-    <div><p style="margin-bottom:6px">Which side are you on?</p>
-    <div class="seg"><button id="sF" aria-pressed="true">Family</button><button id="sZ" aria-pressed="false">Zombies</button></div></div>
+    <div id="tPick" hidden>
+      <div class="pick mk"><h3>Create a room</h3><p>You get a code and a link to share with your family.</p><button class="go" id="mk">Create room</button></div>
+      <p class="or">or</p>
+      <div class="pick jn"><h3>Join a room</h3><p>Type the 5-letter code someone sent you.</p><input type="text" id="code" maxlength="5" placeholder="Code" autocomplete="off" autocapitalize="characters" aria-label="Room code"><button class="teal" id="jn">Join room</button></div>
+    </div>
+    <div id="tWho"><label>Your name<input type="text" id="nick" maxlength="14" autocomplete="off"></label>
+    <div style="margin-top:14px"><p style="margin-bottom:6px">Which side are you on?</p>
+    <div class="seg"><button id="sF" aria-pressed="true">Family</button><button id="sZ" aria-pressed="false">Zombies</button></div></div></div>
     <p id="tMsg" role="status"></p>
     <div class="list" id="tList"></div>
     <button class="go" id="tGo">Start a game</button>
-    <p class="small"><span id="tHow">Everyone opens this same page at the same time, signed in to Claude.</span> All on Family means co-op. If someone picks Zombies, they send the horde.</p>
+    <p class="small" id="tFoot"><span id="tHow">Everyone opens this same page at the same time, signed in to Claude.</span> All on Family means co-op. If someone picks Zombies, they send the horde.</p>
   </div>
 </section>
 
@@ -343,6 +353,14 @@ function step(G,dt){
  G.u=G.u.filter(u=>u.hp>0);G.z=G.z.filter(z=>z.hp>0);
  if(G.hp<=0){G.hp=0;G.ph='lose'}
  else if(G.vs?G.t>=G.T:(!G.ev.length&&!G.z.length))G.ph='win'}
+/* the computer's family, for when everyone wants to be a zombie */
+function bot(G){
+ const at=(l,r)=>G.u.find(u=>u.l==l&&u.r==r),has=(k,l)=>G.u.some(u=>u.k==k&&u.l==l),free=(l,rs)=>rs.find(r=>!at(l,r)),put=(k,l,rs)=>{const r=free(l,rs);return r!=null&&place(G,k,l,r)};
+ const near=[...G.z].sort((a,b)=>b.y-a.y);
+ for(const z of near)if(!has(1,z.l))return put(1,z.l,[5,4]);
+ if(G.u.filter(u=>u.k==0).length<4)return put(0,[1,3,0,4,2].find(l=>!at(l,6))??2,[6]);
+ for(const z of near)if(z.g){const g={7:6,4:4,5:7,6:10,1:8,2:5,3:9}[z.g],u=G.u.filter(u=>u.l==z.l&&!u.g).sort((a,b)=>a.r-b.r)[0];if(u&&!G.u.some(u=>u.l==z.l&&u.g==g)&&Math.random()<.5&&equip(G,g-1,u.l,u.r))return}
+ for(const k of[1,2,3])for(let l=0;l<L;l++)if(!has(k,l))return put(k,l,k==2?[2,3]:[4,5,3])}
 /* compact copy for the other players */
 const pack=G=>({v:G.tick,ph:G.ph,n:G.night,vs:G.vs?1:0,t:Math.round(G.t),T:Math.round(G.T),c:Math.floor(G.cash),b:Math.floor(G.brain),h:G.hp,pa:paused?1:0,
  cd:G.cd.map(v=>Math.round(v*10)/10),u:G.u.map(u=>[u.id,u.k,u.l,u.r,Math.ceil(u.hp),Math.round(u.a*9),u.g,Math.round(u.b*9)]),z:G.z.map(z=>[z.id,z.k,z.l,Math.round(z.y),Math.ceil(z.hp),z.e+(z.s>0?2:0)+(z.q>0?4:0),z.g,z.c,Math.round(Math.max(0,z.j)*20)]),p:G.p.map(p=>[p.id,p.k,p.l,Math.round(p.y),p.g])});
@@ -356,33 +374,35 @@ function unpack(s,old){
  p:arr(s.p).map(a=>{const id=num(a[0],0,1e9),o=at('p',id),ty=num(a[3],-99,H);return{id,k:num(a[1],1,6)|0,l:num(a[2],0,L-1)|0,ty,y:o?o.y:ty,g:num(a[4],0,1)}})}}
 
 /* ---------- live play: Claude's room inside Claude, phone to phone (PeerJS) on any other site ---------- */
-let net=null,netState='wait',rtc=null,room='',typed='',note='';
+let net=null,netState='wait',rtc=null,room='',typed='',note='',timer=0,held=null;
+const HK='famz.host',keep=v=>{try{v?sessionStorage.setItem(HK,JSON.stringify(v)):sessionStorage.removeItem(HK)}catch(e){}};
 const PEER=self.FAMZ_PEER||{}; /* set host, port and path here to use your own PeerJS server */
 const lib=()=>self.Peer?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';e.integrity='sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';e.crossOrigin='anonymous';e.onload=ok;e.onerror=no;document.head.append(e)});
-function hang(why){const p=rtc;rtc=null;if(!p)return;clearInterval(p.beat);p.peer&&p.peer.destroy();net=null;room='';note=why||'';netState='code';if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
-async function dial(code,open,tries){
- hang();note='';const my=rtc={},links=new Map,all=new Map,ID='famvsz-';let up=null,me='';netState='wait';lobby();
+function hang(why,bye){if(timer){clearTimeout(timer);timer=0;netState='code'}const p=rtc;rtc=null;if(!p)return;clearInterval(p.beat);if(p.peer){if(bye&&p.bye){p.bye();setTimeout(()=>p.peer.destroy(),400)}else p.peer.destroy()}net=null;room='';note=why||'';netState='code';if(bye&&location.hash)history.replaceState(null,'',location.pathname+location.search)}
+async function dial(code,open,tries,until){
+ hang();if(!open)until=until||Date.now()+120000;note=tries&&!open?'Room '+code+' is not open yet. Still trying…':'';const my=rtc={},links=new Map,all=new Map,ID='famvsz-';let up=null,me='';netState='wait';lobby();
+ const again=()=>{if(rtc!=my)return;if(Date.now()>until)return fail('Room '+code+' is not open. Ask for the link again.');hang();role='solo';inRoom=false;hostId=null;G=null;acts=[];netState='wait';note='Room '+code+' is not open yet. Still trying…';timer=setTimeout(()=>{timer=0;dial(code,false,1,until)},2000);show('tog')};
  const fail=w=>{if(rtc!=my)return;const was=role;hang(w);if(was!='solo')leave();if(!$('game').hidden)show('tog');lobby()};
  try{await lib()}catch(e){return fail('Could not load live play. Check the connection.')}
  if(rtc!=my)return;
- code=open?Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[n%24]).join(''):code;
+ if(open)code=S.code||(S.code=Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[n%24]).join(''));if(open)save();
  const peer=my.peer=open?new Peer(ID+code,PEER):new Peer(PEER);
- const mine=()=>all.get(me).presence, tx=(c,m)=>{if(c.open)c.send(m)}, spread=(id,p,but)=>{for(const[k,c]of links)if(k!=but)tx(c,[id,p])};
+ const mine=()=>all.get(me).presence, tx=(c,m)=>{if(c.open)c.send(m)}, bye=my.bye=()=>{for(const c of links.values())tx(c,'bye')},spread=(id,p,but)=>{for(const[k,c]of links)if(k!=but)tx(c,[id,p])};
  const good=p=>p&&typeof p=='object'&&!Array.isArray(p);
  const drop=id=>{if(!links.has(id))return;links.get(id).close();links.delete(id);all.delete(id);spread(id,null);onPeers()};
- const ready=()=>{room=code;netState='on';net={me:()=>me,peers:()=>[...all.values()],set:q=>{const o={...mine(),...q};for(const k in o)if(o[k]===null)delete o[k];all.set(me,{peer:me,sameTab:true,presence:o});open?spread(me,o):tx(up,[me,o]);onPeers()}};
-  if(open){role='host';inRoom=true}announce();lobby()};
- my.beat=setInterval(()=>{const n=Date.now();if(open)for(const[id,c]of links){tx(c,0);if(n-c.seen>9000)drop(id)}else if(up&&up.open){tx(up,0);if(n-up.seen>9000)fail('The host left the game.')}},2000);
- if(!open)setTimeout(()=>{if(rtc==my&&!net)fail('Could not reach room '+code+'. Check the code, or put both phones on the same Wi-Fi.')},15000);
- peer.on('error',e=>{if(open&&e.type=='unavailable-id'&&!(tries>3))return dial('',true,(tries||0)+1);if(e.type=='peer-unavailable')return fail('No open room called '+code+'.');if(!net)fail('Live play could not connect. Try again.')});
- peer.on('disconnected',()=>{if(rtc==my&&!peer.destroyed)setTimeout(()=>{if(rtc==my&&!peer.destroyed&&peer.disconnected)peer.reconnect()},2000)});
+ const ready=()=>{room=code;netState='on';note='';history.replaceState(null,'','#'+code);net={me:()=>me,peers:()=>[...all.values()],set:q=>{const o={...mine(),...q};for(const k in o)if(o[k]===null)delete o[k];all.set(me,{peer:me,sameTab:true,presence:o});open?spread(me,o):tx(up,[me,o]);onPeers()}};
+  if(open){role='host';inRoom=true;if(held){side=held.side;S.night=held.night||S.night;uid=held.uid||1e5;if(held.G){G=held.G;begin();paused=true}else show('tog');held=null}hold()}announce();lobby()};
+ my.beat=setInterval(()=>{const n=Date.now();if(net&&open&&peer.destroyed)return dial('',true);if(peer.disconnected&&!peer.destroyed)try{peer.reconnect()}catch(e){}if(open&&net)hold();if(open)for(const[id,c]of links){tx(c,0);if(n-c.seen>9000)drop(id)}else if(up&&up.open){tx(up,0);if(n-up.seen>9000)again()}},2000);
+ if(!open)setTimeout(()=>{if(rtc==my&&!net){if(up)fail('Found room '+code+' but could not connect. Put both phones on the same Wi-Fi.');else again()}},15000);
+ peer.on('error',e=>{if(open&&e.type=='unavailable-id'){if(tries>5){S.code='';tries=0}return setTimeout(()=>{if(rtc==my)dial('',true,(tries||0)+1)},1500)}if(e.type=='peer-unavailable')return again();if(!net)fail('Live play could not connect. Try again.')});
  peer.on('open',id=>{if(rtc!=my||me)return;me=id;all.set(me,{peer:me,sameTab:true,presence:{}});
   if(open)return ready();
-  up=peer.connect(ID+code,{reliable:true});up.on('open',()=>{up.seen=Date.now();ready()});up.on('close',()=>fail('The host left the game.'));
-  up.on('data',m=>{up.seen=Date.now();if(!Array.isArray(m)||typeof m[0]!='string'||m[0]==me)return;if(good(m[1]))all.set(m[0],{peer:m[0],presence:m[1]});else all.delete(m[0]);onPeers()})});
+  up=peer.connect(ID+code,{reliable:true});up.on('open',()=>{up.seen=Date.now();ready()});up.on('close',()=>again());
+  up.on('data',m=>{up.seen=Date.now();if(m=='bye')return fail('The host left the game.');if(!Array.isArray(m)||typeof m[0]!='string'||m[0]==me)return;if(good(m[1]))all.set(m[0],{peer:m[0],presence:m[1]});else all.delete(m[0]);onPeers()})});
  if(open)peer.on('connection',c=>{if(links.size>7)return c.close();c.on('open',()=>{c.seen=Date.now();links.set(c.peer,c);all.set(c.peer,{peer:c.peer,presence:{}});for(const[id,p]of all)if(id!=c.peer)tx(c,[id,p.presence])});
   c.on('close',()=>drop(c.peer));c.on('data',m=>{c.seen=Date.now();if(!Array.isArray(m)||!good(m[1])||!links.has(c.peer))return;all.set(c.peer,{peer:c.peer,presence:m[1]});spread(c.peer,m[1],c.peer);onPeers()})})}
-addEventListener('pagehide',()=>{if(rtc&&rtc.peer)rtc.peer.destroy()});
+addEventListener('pagehide',()=>{if(rtc&&rtc.peer){if(net&&role=='host')hold();rtc.peer.destroy()}});
+addEventListener('pageshow',e=>{if(e.persisted&&rtc)location.reload()});
 async function connect(){
  if(self.claude&&claude.use){
   const r=await claude.use('room').catch(()=>null);
@@ -391,8 +411,8 @@ async function connect(){
   const down=()=>{netState='off';net=null;lobby()};
   r.onPeers(onPeers,down);r.onConnection(c=>{netState=c?'on':'wait';lobby()},down);
  }else if(location.protocol!='file:'&&self.RTCPeerConnection){
-  netState='code';$('tHow').textContent='One person creates the room and shares the link. No account needed.';const h=location.hash.slice(1).toUpperCase();
-  if(/^[A-Z]{5}$/.test(h)){typed=h;show('tog');dial(h)}else lobby();
+  netState='code';try{held=JSON.parse(sessionStorage.getItem(HK))}catch(e){}$('tHow').textContent='One person creates the room and shares the link. No account needed.';const h=location.hash.slice(1).toUpperCase();
+  if(held&&S.code){show('tog');dial('',true)}else if(/^[A-Z]{5}$/.test(h)){typed=h;$('code').value=h;show('tog');dial(h)}else lobby();
  }else if(self.BroadcastChannel){ /* plain file: other tabs of this browser */
   const ch=new BroadcastChannel('famz'),me=Math.random().toString(36).slice(2),all=new Map([[me,{peer:me,sameTab:true,presence:{}}]]);
   const tell=()=>ch.postMessage([me,all.get(me).presence]);
@@ -409,12 +429,13 @@ const show=id=>{for(const s of document.querySelectorAll('.scr'))s.hidden=s.id!=
 const pl=()=>net?net.peers():[];
 const crew=()=>{const me=net&&net.me(),h=role=='host'?me:hostId;return pl().filter(p=>p.peer==h||p.presence.h===h)};
 function announce(){if(net)net.set({n:nick(S.name),s:side,o:role=='host'&&inRoom?1:null,h:role=='join'?hostId:null})}
-function leave(){role='solo';inRoom=false;hostId=null;G=null;acts=[];if(net)net.set({o:null,h:null,st:null,a:null});hang()}
+function leave(){role='solo';inRoom=false;hostId=null;G=null;acts=[];if(net)net.set({o:null,h:null,st:null,a:null});keep(null);held=null;hang('',true)}
+const hold=()=>keep({side,night:S.night,uid,G:G&&G.ph=='play'?G:null});
 function hostStart(night){
  const c=crew(),f=c.filter(p=>(p.sameTab?side:p.presence.s)!='z').length,z=c.length-f;
- if(!f){$('tMsg').textContent='Someone has to be on the Family side.';return}
  seen=Object.fromEntries(c.map(p=>[p.peer,lastSeq(p)]));
- G=newGame({night,players:f,vs:z>0});begin()}
+ G=newGame({night,players:Math.max(1,f),vs:z>0});G.bot=!f;begin()}
+const human=()=>crew().some(p=>(p.sameTab?side:p.presence.s)!='z');
 const lastSeq=p=>{const a=p.presence.a;return Array.isArray(a)&&a.length?num(a[a.length-1]?.[0],0,1e9):0};
 function begin(){paused=false;sel=0;zg=0;fxReset();$('end').hidden=true;cards();show('game');say(side=='z'&&G.vs?'Pick a zombie, then tap a lane':'Pick someone, then tap a tile')}
 function onPeers(){
@@ -438,23 +459,25 @@ function lobby(){
  $('sF').setAttribute('aria-pressed',side=='f');$('sZ').setAttribute('aria-pressed',side=='z');
  const list=$('tList'),go=$('tGo'),msg=$('tMsg');list.replaceChildren();
  const add=(txt,btn,fn)=>{const r=document.createElement('div');r.className='row';const s=document.createElement('span');s.className='f';s.textContent=txt;r.append(s);if(btn){const b=document.createElement('button');b.className='go';b.textContent=btn;b.onclick=fn;r.append(b)}list.append(r)};
- go.hidden=false;go.disabled=netState!='on';
- if(netState=='code'){msg.textContent=note||'Create a room, or type the code you were sent.';go.disabled=false;go.textContent='Create a family room';
-  const f=document.createElement('div'),i=document.createElement('input'),b=document.createElement('button');f.className='row';i.type='text';i.id='code';i.maxLength=5;i.placeholder='Code';i.value=typed;i.autocomplete='off';i.style.textTransform='uppercase';i.setAttribute('aria-label','Room code');i.oninput=()=>typed=i.value.trim().toUpperCase();
-  b.textContent='Join';b.className='go';b.onclick=()=>{if(/^[A-Z]{5}$/.test(typed))dial(typed);else msg.textContent='The code is 5 letters.'};f.append(i,b);list.append(f);return}
- if(netState!='on'){msg.textContent=netState=='off'?'Live play is not available here. Open the page signed in to Claude, with an invite from the owner.':'Connecting…';add('You can still play solo.');return}
+ const pick=netState=='code',busy=netState=='wait'&&!!(rtc||timer);$('tPick').hidden=!pick;$('tWho').hidden=pick||busy;list.hidden=pick||busy;$('tFoot').hidden=pick||busy;msg.hidden=pick&&!note;
+ go.hidden=pick||busy;go.disabled=netState!='on';
+ if(pick){msg.textContent=note;return}
+ if(netState!='on'){msg.textContent=netState=='off'?'Live play is not available here. Open the page signed in to Claude, with an invite from the owner.':note||'Connecting…';add('You can still play solo.');return}
  if(room){const u=location.origin+location.pathname+'#'+room,d=document.createElement('div'),t=document.createElement('span'),c=document.createElement('b'),b=document.createElement('button');d.className='big';t.textContent='Room code';c.textContent=room;b.className='go';b.id='share';b.textContent='Share the link';
   b.onclick=async()=>{if(navigator.share)try{return await navigator.share({title:'Fam vs Zombies',text:'Join our family room! Code: '+room,url:u})}catch(e){if(e.name=='AbortError')return}try{await navigator.clipboard.writeText(u);b.textContent='Link copied'}catch(e){msg.textContent=u}};d.append(t,c,b);list.append(d)}
  if(inRoom){const c=crew();for(const p of c)add((p.sameTab?nick(S.name)+' (you)':nick(p.presence.n))+' · '+((p.sameTab?side:p.presence.s)=='z'?'Zombies':'Family'));
-  if(role=='host'){msg.textContent=c.length>1?'Everyone in? Start when ready.':room?'Waiting for your family to join.':'Your game is open. Ask the others to tap Join.';go.textContent='Start night '+S.night}
+  if(role=='host'){msg.textContent=c.length>1?'Everyone in? Start when ready.':room?'Waiting for your family to join.':'Your game is open. Ask the others to tap Join.';const f=c.some(p=>(p.sameTab?side:p.presence.s)!='z');go.textContent=f?'Start night '+S.night:'Start against the computer';if(!f)msg.textContent='Nobody is on Family yet, so the computer will defend.'}
   else{const h=pl().find(p=>p.peer==hostId);msg.textContent=h?'Waiting for '+nick(h.presence.n)+' to start.':'The host left.';go.hidden=true}return}
  const hosts=pl().filter(p=>!p.sameTab&&(p.presence.o||p.presence.st)),n=pl().filter(p=>!p.sameTab).length;
  msg.textContent=n?(n==1?'1 other player is here.':n+' other players are here.'):'Nobody else has the page open yet.';
  for(const p of hosts)add(nick(p.presence.n)+'’s game','Join',()=>enter(p.peer));
  if(!hosts.length)add('No open games. Start one and the others can join.');
  go.textContent='Start a game'}
-$('tGo').onclick=()=>{if(netState=='code')dial('',true);else if(inRoom)hostStart(S.night);else{role='host';inRoom=true;announce();lobby()}};
-$('tBack').onclick=()=>{if(inRoom){leave();lobby()}else show('home')};
+$('tGo').onclick=()=>{if(inRoom){try{hostStart(S.night)}catch(e){$('tMsg').textContent='Could not start: '+e.message}}else{role='host';inRoom=true;announce();lobby()}};
+$('mk').onclick=()=>dial('',true);
+$('code').oninput=e=>typed=e.target.value.trim().toUpperCase();
+$('jn').onclick=()=>{if(/^[A-Z]{5}$/.test(typed))dial(typed);else{note='The code is 5 letters.';lobby()}};$('code').onkeydown=e=>{if(e.key=='Enter')$('jn').click()};
+$('tBack').onclick=()=>{if(inRoom||rtc||timer){leave();lobby()}else show('home')};
 $('sF').onclick=()=>{side='f';announce();lobby()};$('sZ').onclick=()=>{side='z';announce();lobby()};
 $('nick').value=S.name;$('nick').oninput=e=>{S.name=e.target.value.slice(0,14);save();announce();lobby()};
 $('bTog').onclick=()=>{show('tog');announce()};
@@ -609,7 +632,7 @@ function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.25,(ms-prev)/10
  if(!G||$('game').hidden)return;
  if(role=='join'){const f=Math.min(1,dt*12);for(const e of G.z)e.y+=(e.ty-e.y)*f;for(const e of G.p)e.y+=(e.ty-e.y)*f;
   if(G.tick!=lastTick){lastTick=G.tick;lastTickAt=ms}else if(G.ph=='play'&&!G.pa&&ms-lastTickAt>3000)say('Waiting for the host…')}
- else if(!paused){acc+=dt;while(acc>=1/30){step(G,1/30);acc-=1/30}}
+ else if(!paused){acc+=dt;while(acc>=1/30){step(G,1/30);acc-=1/30}if(G.bot&&G.t>(G.bt||0)){G.bt=G.t+2;if(role=='host'&&human())G.bot=false;else bot(G)}}
  if(role=='host'&&net&&ms-sent>85){sent=ms;net.set({st:pack(G)})}
  fx();for(const m of mem.z.values())m.f=Math.max(0,m.f-dt);pops=pops.filter(p=>(p.t-=dt)>0);
  if(sayT>0&&(sayT-=dt)<=0)$('say').replaceChildren();
@@ -622,7 +645,7 @@ async function start(d){
  requestAnimationFrame(loop);connect();
  await Promise.all(w);document.fonts&&await document.fonts.ready;if(!$('home').hidden)poster();if(!$('game').hidden)cards()}
 self.claude?.hot?.snapshot(()=>role=='solo'&&G?{G,uid}:{});
-self.famz={equip,newGame,step,place,pack,plan,get G(){return G},set G(v){G=v}};
+self.famz={bot,send,equip,newGame,step,place,pack,plan,get G(){return G},set G(v){G=v}};
 self.claude?.hot?.ready?self.claude.hot.ready(start):start(self.claude?.hot?.data);
 }
 </script>
